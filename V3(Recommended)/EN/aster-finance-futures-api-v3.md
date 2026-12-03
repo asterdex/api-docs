@@ -77,6 +77,7 @@
   - [New Order  (TRADE)](#new-order--trade)
   - [Modify Order (TRADE)](#modify-order-trade)
   - [Place Chase Order (TRADE)](#place-chase-order-trade)
+  - [Modify Chase Order (TRADE)](#modify-chase-order-trade)
   - [Place Multiple Orders  (TRADE)](#place-multiple-orders--trade)
   - [Batch Modify Orders (TRADE)](#batch-modify-orders-trade)
   - [Transfer Between Futures And Spot (USER_DATA)](#transfer-between-futures-and-spot-user_data)
@@ -2751,6 +2752,118 @@ Place a **Chase strategy order** — a BBO-pegged GTX limit order that automatic
 * The strategy service polls every second and amends the order price as the BBO moves, keeping the order at `bid1 − chaseOffset` (BUY) or `ask1 + chaseOffset` (SELL).
 * If the market moves beyond `maxChaseOffset` from the original BBO, the chase **auto-cancels** with reason `OFFSET_CANCELLED`.
 * The chase terminates on FILL, user cancel (via standard `DELETE /fapi/v3/order`), or `maxChaseOffset` breach.
+* To change `quantity`, `chaseOffset` or `maxChaseOffset` of an active chase, use `POST /fapi/v3/updateChase` (see [Modify Chase Order](#modify-chase-order-trade)).
+
+## Modify Chase Order (TRADE)
+
+> **Response:**
+
+```javascript
+{
+    "strategyId": 12345,
+    "clientStrategyId": "my_chase_1",
+    "strategyType": "CHASE",
+    "strategyStatus": "WORKING",
+    "updateStatus": "SUCCESS",
+    "updateTime": 1747728060000,
+    "failureCode": 0,
+    "quantity": "0.200",          // total quantity, in the chase's quantityUnit
+    "executedQty": "0.050",       // executed quantity, in base asset
+    "chaseOffset": "0.5",
+    "maxChaseOffset": "10.0",     // absent when the chase has no boundary
+    "maxChaseOffsetType": "ABSOLUTE",
+    "maxChasePrice": "67010.5",   // absent when the chase has no boundary
+    "currentPrice": "67000.5",    // resting price of the chase's order
+    "currentQty": "0.200"         // total quantity of the chase's order in base asset, executed part included
+}
+```
+
+> **Response (modify rejected by the strategy service):**
+
+```javascript
+{
+    "strategyId": 12345,
+    "clientStrategyId": "my_chase_1",
+    "strategyType": "CHASE",
+    "strategyStatus": "WORKING",
+    "updateStatus": "FAIL",
+    "updateTime": 1747728060000,
+    "failureCode": -1130,
+    "failureReason": "nothing to update"
+}
+```
+
+``POST /fapi/v3/updateChase``
+
+Modify an active **Chase order** in place: its total `quantity`, `chaseOffset` and/or `maxChaseOffset`. The chase keeps its `strategyId`, `side`, `positionSide`, `reduceOnly`, `quantityUnit` and `maxChaseOffsetType`. With `query=true` the endpoint changes nothing and returns the chase's current parameters.
+
+**Weight:** 1. Also counts toward the order rate limit (weight 1, like `PUT /fapi/v3/order`).
+
+**Parameters:**
+
+| Name             | Type    | Mandatory | Description                                                                                                                                                                         |
+| ---------------- | ------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| symbol           | STRING  | YES       | Trading pair of the chase.                                                                                                                                                          |
+| strategyId       | LONG    | NO        | The chase to modify. Either `strategyId` or `clientStrategyId` must be sent; `strategyId` is used when both are sent.                                                              |
+| clientStrategyId | STRING  | NO        | The chase to modify, by the `clientStrategyId` of an active chase. Length ≤ 28 characters.                                                                                          |
+| quantity         | DECIMAL | NO        | New **total** quantity (executed part included), in the unit given by `quantityUnit`. Must be greater than the executed quantity.                                                   |
+| quantityUnit     | STRING  | NO        | Mandatory when `quantity` is sent: `BASE` or `QUOTE` (case-insensitive), the unit `quantity` is expressed in. See validation rules.                                                  |
+| chaseOffset      | DECIMAL | NO        | New distance from the BBO. Must be ≥ 0 and a multiple of `tickSize`. `0` = exact BBO peg.                                                                                           |
+| maxChaseOffset   | DECIMAL | NO        | New boundary, read in the chase's current `maxChaseOffsetType` (`ABSOLUTE` if the chase has no boundary). `0` removes the boundary. **A new value recalculates the boundary from the BBO at the time of this `updateChase` request, not from the BBO at placement** (see Behavior). |
+| query            | STRING  | NO        | `"true"` or `"false"` (default, case-insensitive). `"true"`: read-only, returns the chase's current parameters, executed quantity and boundary price. Cannot be combined with `quantity`, `chaseOffset` or `maxChaseOffset`. |
+
+**Validation rules:**
+
+* At least one of `quantity`, `chaseOffset`, `maxChaseOffset` must be sent, unless `query=true`. A modify in which every value equals the chase's current one is rejected with `failureReason` `nothing to update`.
+* `maxChaseOffsetType` cannot be modified; a `maxChaseOffsetType` parameter is ignored.
+* `quantityUnit`:
+  * The chase's own unit is always accepted.
+  * `BASE` is also accepted for a `QUOTE` chase: `quantity` is compared with the chase's current base quantity, the chase stays a `QUOTE` chase, and its quote amount becomes the new quantity × mark price at modify time.
+  * `QUOTE` for a `BASE` chase is rejected.
+* `quantityUnit = QUOTE`: the quote amount is converted to a base quantity at the current mark price and rounded **down** onto the LOT_SIZE grid (`minQty + k × stepSize`), then checked against `minQty` (`QTY_LESS_THAN_MIN_QTY`) and `maxQty` (`QTY_GREATER_THAN_MAX_QTY`). If the mark price is unavailable the modify is rejected with `-4125 STRATEGY_ORDER_TRIGGER_FAILURE`.
+* `quantityUnit = BASE`: `quantity` must already be on the LOT_SIZE grid and within `minQty` / `maxQty`.
+* The new quantity must be greater than the executed quantity, and the remaining quantity (new quantity − executed) must be ≥ `minQty`. An increase is subject to the symbol-leverage OI cap check.
+* `chaseOffset` must be ≥ 0 and a multiple of `tickSize`, otherwise `INVALID_CHASE_OFFSET`.
+* `maxChaseOffset`: `ABSOLUTE` must be a multiple of `tickSize`; `PERCENTAGE` must have ≤ 2 decimal places and, for a SELL chase, be < 100. `0` is rejected when the chase has no boundary. A malformed value returns `INVALID_MAX_CHASE_OFFSET`.
+* Numeric parameters longer than 64 characters are rejected. Scientific notation is accepted within range.
+* An account that can only cancel orders may change `chaseOffset` / `maxChaseOffset` but not `quantity`. An account in close-only mode cannot modify a chase: cancel it and place a `reduceOnly` order instead. Both return `INVALID_ACCOUNT_STATUS`.
+* The chase must be working (`WORKING`), with its order live and not being cancelled. Only one modify can be in progress per chase (`another modify is in progress, please retry`), and a modify is rejected while the strategy service is re-pegging the order (`amend in flight, please retry`). A modify is rejected if the BBO has already crossed the chase's current boundary (`chase is already past its boundary`).
+* The resulting chase price is checked like a re-peg: it must stay within `PRICE_FILTER` and the symbol's price band.
+
+**Response:**
+
+* Parameter errors detected before the request reaches the strategy service return an HTTP error with `code` / `msg`, like other endpoints.
+* Otherwise the HTTP status is 200 and `updateStatus` is `SUCCESS` or `FAIL`. On `FAIL`, `failureCode` / `failureReason` give the reason (for example `-1130` with a reason text, `-4124` chase not found or already completed, `-8005` / `-8011` quantity out of range) and only the identity and status fields are returned.
+
+| Name               | Description                                                                                                       |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| strategyId         | Strategy id of the chase.                                                                                         |
+| clientStrategyId   | Client strategy id of the chase.                                                                                  |
+| strategyType       | `CHASE`.                                                                                                          |
+| strategyStatus     | Chase status, e.g. `NEW`, `WORKING`, `CANCELLED`, `EXPIRED`, `FINISHED`, `REJECTED`.                               |
+| updateStatus       | `SUCCESS` or `FAIL`.                                                                                              |
+| updateTime         | Update time (ms).                                                                                                 |
+| failureCode        | `0` on success.                                                                                                   |
+| failureReason      | Present on `FAIL`.                                                                                                |
+| quantity           | Total quantity in the chase's `quantityUnit` (`QUOTE`: quote amount).                                             |
+| executedQty        | Executed quantity, in base asset.                                                                                 |
+| chaseOffset        | Current `chaseOffset`.                                                                                            |
+| maxChaseOffset     | Current boundary; absent when the chase has no boundary. `PERCENTAGE` values are in percent (`"1.50"` = 1.50%).   |
+| maxChaseOffsetType | `ABSOLUTE` or `PERCENTAGE`; absent when the chase has no boundary.                                                |
+| maxChasePrice      | Price the chase price may not cross before the chase auto-cancels; absent when the chase has no boundary.         |
+| currentPrice       | Resting price of the chase's order.                                                                               |
+| currentQty         | Total quantity of the chase's order in base asset, executed part included.                                        |
+
+**Behavior:**
+
+> **Important — `maxChaseOffset` boundary is recalculated at the time of the `updateChase` request.** When `maxChaseOffset` is set to a new value, the boundary is **not** kept relative to the BBO at placement: it is recalculated from the BBO read when the strategy service processes this `updateChase` request (BUY: bid1, SELL: ask1). BUY: `maxChasePrice = BBO − chaseOffset + delta`; SELL: `maxChasePrice = BBO + chaseOffset − delta` (`delta` = `maxChaseOffset` for `ABSOLUTE`, `(BBO ∓ chaseOffset) × percentage` for `PERCENTAGE`). This holds even when the modify also changes `quantity` / `chaseOffset`: the BBO at request time is used, and the new boundary takes effect when the matching engine confirms the amend.
+
+* A change of `maxChaseOffset` only is applied immediately and does not re-peg the order: the resting price is unchanged and may sit beyond the new boundary. The order is not cancelled for that; the chase auto-cancels only when the chase price crosses the new boundary.
+* A change of `quantity` or `chaseOffset` sends one amend to the matching engine. All changes of the modify, a boundary change included, take effect together when the matching engine confirms the amend; if it rejects the amend nothing changes and `updateStatus` is `FAIL`.
+* If the matching engine has not confirmed within about 2.5 seconds, `updateStatus` is `FAIL` with `failureReason` `chase modify result unknown, please query the order`. The modify may still take effect: use `query=true` to check. Further modifies of that chase are rejected (`previous modify result unknown, please query the order and retry`) for up to about 10 seconds; `query=true` stays available.
+* A `QUOTE` amount change that rounds to the same base quantity updates only the chase's quote amount; no amend is sent.
+* Because the boundary is recalculated from the BBO at request time, a new boundary cannot already be breached, and lowering `maxChaseOffset` never cancels the chase immediately. If the market has moved in the chase direction, the new cancel point can be further away than before: BUY, `chaseOffset = 5`, placed at bid1 = 100 with `maxChaseOffset = 10` → cancels when bid1 > 110; after bid1 rises to 108, changing `maxChaseOffset` to 5 moves the anchor to 108 → cancels when bid1 > 113.
+* The boundary is not re-anchored when `maxChaseOffset` is omitted, resent with its current value, removed (`0`), or when only `quantity` / `chaseOffset` change.
 
 ## Place Multiple Orders  (TRADE)
 

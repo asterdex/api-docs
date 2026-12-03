@@ -1,4 +1,16 @@
 # Changelog
+## 2026-12-03
+
+### Added
+
+#### `POST /fapi/v3/updateChase` — Modify Chase Order / 修改追单
+
+A new endpoint that **modifies an active Chase order in place**: its total `quantity` (with `quantityUnit`), `chaseOffset` and/or `maxChaseOffset` (`0` removes the boundary). `maxChaseOffsetType` cannot be modified. A `QUOTE` chase can also be modified with a `BASE` quantity: it stays a `QUOTE` chase and its quote amount becomes the new quantity × mark price. A boundary-only change applies immediately; a `quantity` / `chaseOffset` change is applied when the matching engine confirms the amend, and a modify not confirmed within about 2.5 seconds returns a "result unknown" failure that can be checked with `query=true`. **Setting a new `maxChaseOffset` recalculates the boundary from the BBO at the time of the `updateChase` request, not from the BBO at placement.** Weight 1, also counted toward the order rate limit.
+
+Documented as "Modify Chase Order" / "修改追单" after the Chase order section of the EN and CN, mainnet and testnet futures API references.
+
+---
+
 ## 2026-11-09
 
 ### Changed
