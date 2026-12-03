@@ -2619,6 +2619,18 @@ priceProtect | STRING | NO | 条件单触发保护："TRUE","FALSE", 默认"FALS
 newOrderRespType | ENUM    | NO       | "ACK", "RESULT", 默认 "ACK"
 pegPriceType     | ENUM    | NO       | BBO peg 模式: `COUNTERPARTY_1` 或 `QUEUE_1`。撮合引擎基于订单簿的 BBO 解析实际价格：`LIMIT` 订单在下单时解析，`STOP` / `TAKE_PROFIT` 订单在触发时解析。默认不使用 peg。
 stpMode          | ENUM    | NO       | 本订单的自成交防止（STP）模式，覆盖账户级默认设置。`EXPIRE_TAKER`：撤销taker订单；`EXPIRE_MAKER`：撤销maker订单；`EXPIRE_BOTH`：同时撤销双方订单。
+builder          | STRING  | NO       | Builder 地址，用户须已授权该 Builder。传入时本单收取 Builder 费用，且必须传 `feeRate`，或同时传 `makerFeeRate` 和 `takerFeeRate`
+feeRate          | DECIMAL | NO       | Builder 费率，本单所有成交（无论 maker 还是 taker）都按此费率收取。不能与 `makerFeeRate` / `takerFeeRate` 同时传
+makerFeeRate     | DECIMAL | NO       | 本单作为 maker 成交时的 Builder 费率。须与 `takerFeeRate` 同时传，不能与 `feeRate` 同时传
+takerFeeRate     | DECIMAL | NO       | 本单作为 taker 成交时的 Builder 费率。须与 `makerFeeRate` 同时传，不能与 `feeRate` 同时传
+
+**Builder 费用（`builder`、`feeRate`、`makerFeeRate`、`takerFeeRate`）：**
+
+* 二选一：只传 `feeRate`（所有成交统一费率），或同时传 `makerFeeRate` 和 `takerFeeRate`（按成交角色分别收费）。`feeRate` 与 `makerFeeRate` / `takerFeeRate` 同时传，或只传 `makerFeeRate` / `takerFeeRate` 其中一个，都会返回 `-1130 INVALID_PARAMETER`。
+* 只想收一边时，另一边填 `0`。
+* 费率为小数，例如 `0.0001` 表示 0.01%。每个费率须 ≥ 0、不超过平台上限、最多 6 位小数，否则返回 `-1130 INVALID_PARAMETER`，并带出不合法的参数名。
+* `makerFeeRate` 和 `takerFeeRate` 中较高的一个，须不超过用户为该 Builder 授权的 `maxFeeRate`，以及交易对按杠杆对应的费率上限，超过任一上限下单会被拒绝。
+* 只传 `feeRate` 时行为不变。
 
 根据 order `type`的不同，某些参数强制要求，具体如下:
 
@@ -2892,9 +2904,14 @@ timeInForce      | ENUM    | NO       | [有效方法](#枚举定义)
 workingType      | ENUM    | NO       | stopPrice 触发类型: `MARK_PRICE`(标记价格), `CONTRACT_PRICE`(合约最新价). 默认 `CONTRACT_PRICE`
 priceProtect | STRING | NO | 条件单触发保护："TRUE","FALSE", 默认"FALSE". 仅 `STOP`, `STOP_MARKET`, `TAKE_PROFIT`, `TAKE_PROFIT_MARKET` 需要此参数
 newOrderRespType | ENUM    | NO       | "ACK", "RESULT", 默认 "ACK"
+builder          | STRING  | NO       | Builder 地址，用户须已授权该 Builder。传入时本单收取 Builder 费用，且必须传 `feeRate`，或同时传 `makerFeeRate` 和 `takerFeeRate`
+feeRate          | DECIMAL | NO       | Builder 费率，本单所有成交（无论 maker 还是 taker）都按此费率收取。不能与 `makerFeeRate` / `takerFeeRate` 同时传
+makerFeeRate     | DECIMAL | NO       | 本单作为 maker 成交时的 Builder 费率。须与 `takerFeeRate` 同时传，不能与 `feeRate` 同时传
+takerFeeRate     | DECIMAL | NO       | 本单作为 taker 成交时的 Builder 费率。须与 `makerFeeRate` 同时传，不能与 `feeRate` 同时传
 
 
 * 具体订单条件规则，与普通下单一致
+* Builder 费用参数（`builder`、`feeRate`、`makerFeeRate`、`takerFeeRate`）按订单分别设置，规则与[下单](#下单-trade)中的 Builder 费用说明一致
 * 批量下单采取并发处理，不保证订单撮合顺序
 * 批量下单的返回内容顺序，与订单列表顺序一致
 
@@ -4463,8 +4480,12 @@ symbol | STRING | YES
 | clientStrategyId | STRING | NO | 客户端自定义策略 ID |
 | strategyType | ENUM | YES | 策略类型：`OTO`、`OCO`、`OTOCO` |
 | subOrderList | JSON Array | YES | 子订单列表。`OTO` 和 `OCO` 恰好需要 2 个子订单；`OTOCO` 恰好需要 3 个 |
-| builder | STRING | NO | 构建者地址 |
-| feeRate | DECIMAL | NO | 自定义费率 |
+| builder | STRING | NO | 构建者（Builder）地址。传入时必须传 `feeRate`，或同时传 `makerFeeRate` 和 `takerFeeRate` |
+| feeRate | DECIMAL | NO | Builder 费率，所有成交（无论 maker 还是 taker）都按此费率收取。不能与 `makerFeeRate` / `takerFeeRate` 同时传 |
+| makerFeeRate | DECIMAL | NO | maker 成交时的 Builder 费率。须与 `takerFeeRate` 同时传，不能与 `feeRate` 同时传 |
+| takerFeeRate | DECIMAL | NO | taker 成交时的 Builder 费率。须与 `makerFeeRate` 同时传，不能与 `feeRate` 同时传 |
+
+Builder 费用参数的规则与[下单](#下单-trade)一致：只传 `feeRate`，或同时传 `makerFeeRate` 和 `takerFeeRate`；只想收一边时另一边填 `0`；两个费率中较高的一个须不超过用户授权的 `maxFeeRate` 和交易对按杠杆对应的费率上限。
 
 **`subOrderList` 中每个子订单的字段：**
 
@@ -7365,6 +7386,9 @@ None
 ---
 
 ## 更新日志
+
+### 2026-12-03
+- `POST /fapi/v3/order`、`POST /fapi/v3/batchOrders`、`POST /fapi/v3/placeStrategyOrder`：新增可选参数 `makerFeeRate`、`takerFeeRate`（DECIMAL），按成交角色分别设置 Builder 费率，与 `feeRate` 互斥，须同时传。下单和批量下单同时补充 `builder`、`feeRate` 参数说明。
 
 ### 2026-06-30
 - `POST /fapi/v3/placeStrategyOrder`：顶层参数新增 `builder`（STRING，可选）和 `feeRate`（DECIMAL，可选）字段。
