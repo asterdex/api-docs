@@ -1,4 +1,18 @@
 # Changelog
+## 2026-12-03
+
+### Added
+
+#### `makerFeeRate` / `takerFeeRate` — Separate Builder Fee Rates for Maker and Taker Fills
+
+New optional parameters for builder orders on `POST /fapi/v3/order`, `POST /fapi/v3/batchOrders` (per order) and `POST /fapi/v3/placeStrategyOrder`. Instead of one `feeRate` for all fills, a builder can set `makerFeeRate` for fills where the order is the maker and `takerFeeRate` for fills where it is the taker. The two must be sent together and cannot be combined with `feeRate`; to charge only one side, set the other to `0`. Each rate must be ≥ 0, must not exceed the platform maximum, and can have at most 6 decimal places, otherwise `-1130 INVALID_PARAMETER` is returned. The higher of the two rates is checked against the `maxFeeRate` the user approved for the builder and the symbol's leverage-based fee rate cap. Sending only `feeRate` behaves as before.
+
+The `builder` and `feeRate` parameters, already accepted by `POST /fapi/v3/order` and `POST /fapi/v3/batchOrders`, are now documented on those endpoints as well.
+
+Documented in the EN and CN mainnet futures API references.
+
+---
+
 ## 2026-11-09
 
 ### Changed

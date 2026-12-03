@@ -2576,6 +2576,18 @@ Send in a new order.
 | newOrderRespType | ENUM    | NO        | "ACK", "RESULT", default "ACK"                                                                                                         |
 | pegPriceType     | ENUM    | NO        | BBO peg mode: `COUNTERPARTY_1` or `QUEUE_1`. The engine resolves the actual price from the order book BBO: at placement for a `LIMIT` order, and at trigger for a `STOP` / `TAKE_PROFIT` order. Defaults to no peg. |
 | stpMode          | ENUM    | NO        | Self-Trade Prevention mode for this order. Overrides the account-level default. `EXPIRE_TAKER`: cancel the taker side; `EXPIRE_MAKER`: cancel the maker side; `EXPIRE_BOTH`: cancel both sides.      |
+| builder          | STRING  | NO        | Builder address. The user must have approved this builder. When sent, a builder fee is charged on this order and either `feeRate`, or both `makerFeeRate` and `takerFeeRate`, is required |
+| feeRate          | DECIMAL | NO        | Builder fee rate applied to all fills of this order, whether maker or taker. Cannot be sent with `makerFeeRate` / `takerFeeRate` |
+| makerFeeRate     | DECIMAL | NO        | Builder fee rate for fills where this order is the maker. Must be sent together with `takerFeeRate`; cannot be sent with `feeRate` |
+| takerFeeRate     | DECIMAL | NO        | Builder fee rate for fills where this order is the taker. Must be sent together with `makerFeeRate`; cannot be sent with `feeRate` |
+
+**Builder fee (`builder`, `feeRate`, `makerFeeRate`, `takerFeeRate`):**
+
+* Send either `feeRate` (one rate for all fills) or both `makerFeeRate` and `takerFeeRate` (separate rates by fill role). Sending `feeRate` together with `makerFeeRate` / `takerFeeRate`, or only one of `makerFeeRate` / `takerFeeRate`, is rejected with `-1130 INVALID_PARAMETER`.
+* To charge only one side, set the other rate to `0`.
+* Rates are decimals, e.g. `0.0001` = 0.01%. Each rate must be ≥ 0, must not exceed the platform maximum, and can have at most 6 decimal places; otherwise `-1130 INVALID_PARAMETER` is returned with the name of the invalid parameter.
+* The higher of `makerFeeRate` and `takerFeeRate` is checked against the `maxFeeRate` the user approved for this builder and against the symbol's leverage-based fee rate cap. If it exceeds either, the order is rejected.
+* Sending only `feeRate` behaves as before.
 
 Additional mandatory parameters based on `type`:
 
@@ -2821,8 +2833,13 @@ Place a **Chase strategy order** — a BBO-pegged GTX limit order that automatic
 | workingType      | ENUM    | NO        | stopPrice triggered by: "MARK_PRICE", "CONTRACT_PRICE". Default "CONTRACT_PRICE"                                                       |
 | priceProtect     | STRING  | NO        | "TRUE" or "FALSE", default "FALSE". Used with`STOP/STOP_MARKET` or `TAKE_PROFIT/TAKE_PROFIT_MARKET` orders.                            |
 | newOrderRespType | ENUM    | NO        | "ACK", "RESULT", default "ACK"                                                                                                         |
+| builder          | STRING  | NO        | Builder address. The user must have approved this builder. When sent, a builder fee is charged on this order and either `feeRate`, or both `makerFeeRate` and `takerFeeRate`, is required |
+| feeRate          | DECIMAL | NO        | Builder fee rate applied to all fills of this order, whether maker or taker. Cannot be sent with `makerFeeRate` / `takerFeeRate` |
+| makerFeeRate     | DECIMAL | NO        | Builder fee rate for fills where this order is the maker. Must be sent together with `takerFeeRate`; cannot be sent with `feeRate` |
+| takerFeeRate     | DECIMAL | NO        | Builder fee rate for fills where this order is the taker. Must be sent together with `makerFeeRate`; cannot be sent with `feeRate` |
 
 * Paremeter rules are same with `New Order`
+* Builder fee parameters (`builder`, `feeRate`, `makerFeeRate`, `takerFeeRate`) are set per order and follow the builder fee rules of `New Order`.
 * Batch orders are processed concurrently, and the order of matching is not guaranteed.
 * The order of returned contents for batch orders is the same as the order of the order list.
 
@@ -4303,8 +4320,12 @@ Place a new strategy order. Supports OTO (One-Triggers-the-Other), OCO (One-Canc
 | clientStrategyId | STRING | NO | Client-assigned unique strategy ID |
 | strategyType | ENUM | YES | Strategy type: `OTO`, `OCO`, `OTOCO` |
 | subOrderList | JSON Array | YES | List of sub-orders. `OTO` and `OCO` require exactly 2; `OTOCO` requires exactly 3 |
-| builder | STRING | NO | Builder address |
-| feeRate | DECIMAL | NO | Custom fee rate |
+| builder | STRING | NO | Builder address. When sent, either `feeRate`, or both `makerFeeRate` and `takerFeeRate`, is required |
+| feeRate | DECIMAL | NO | Builder fee rate applied to all fills, whether maker or taker. Cannot be sent with `makerFeeRate` / `takerFeeRate` |
+| makerFeeRate | DECIMAL | NO | Builder fee rate for maker fills. Must be sent together with `takerFeeRate`; cannot be sent with `feeRate` |
+| takerFeeRate | DECIMAL | NO | Builder fee rate for taker fills. Must be sent together with `makerFeeRate`; cannot be sent with `feeRate` |
+
+The builder fee parameters follow the same rules as in [New Order](#new-order--trade): send either `feeRate` or both `makerFeeRate` and `takerFeeRate`; to charge only one side, set the other rate to `0`; the higher of the two rates is checked against the approved `maxFeeRate` and the symbol's leverage-based fee rate cap.
 
 **Sub-order fields (each element in `subOrderList`):**
 
