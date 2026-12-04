@@ -76,6 +76,7 @@
 	- [测试下单接口 (TRADE)](#测试下单接口-trade)
 	- [修改订单 (TRADE)](#修改订单-trade)
 	- [追单 (TRADE)](#追单-trade)
+	- [修改追单 (TRADE)](#修改追单-trade)
 	- [批量下单 (TRADE)](#批量下单-trade)
 	- [批量修改订单 (TRADE)](#批量修改订单-trade)
 	- [查询订单 (USER_DATA)](#查询订单-user_data)
@@ -2818,6 +2819,118 @@ price  |  DECIMAL | YES | 委托价格
 * 策略服务每秒轮询，将订单价格修改为 `bid1 − chaseOffset`（买单）或 `ask1 + chaseOffset`（卖单），跟随 BBO 移动。
 * 当市场偏移超过 `maxChaseOffset` 时**自动撤销**，原因为 `OFFSET_CANCELLED`。
 * 追单在以下情形终止：成交、用户撤单（`DELETE /fapi/v3/order`）、`maxChaseOffset` 触发。
+* 修改进行中追单的 `quantity`、`chaseOffset`、`maxChaseOffset`，请使用 `POST /fapi/v3/updateChase`（见[修改追单](#修改追单-trade)）。
+
+## 修改追单 (TRADE)
+
+> **响应:**
+
+```javascript
+{
+    "strategyId": 12345,
+    "clientStrategyId": "my_chase_1",
+    "strategyType": "CHASE",
+    "strategyStatus": "WORKING",
+    "updateStatus": "SUCCESS",
+    "updateTime": 1747728060000,
+    "failureCode": 0,
+    "quantity": "0.200",          // 总数量，单位为追单的 quantityUnit
+    "executedQty": "0.050",       // 已成交数量，币数量
+    "chaseOffset": "0.5",
+    "maxChaseOffset": "10.0",     // 追单没有边界时不返回
+    "maxChaseOffsetType": "ABSOLUTE",
+    "maxChasePrice": "67010.5",   // 追单没有边界时不返回
+    "currentPrice": "67000.5",    // 追单挂单的当前价格
+    "currentQty": "0.200"         // 追单挂单的总数量（币数量），含已成交部分
+}
+```
+
+> **响应（策略服务拒绝改单）:**
+
+```javascript
+{
+    "strategyId": 12345,
+    "clientStrategyId": "my_chase_1",
+    "strategyType": "CHASE",
+    "strategyStatus": "WORKING",
+    "updateStatus": "FAIL",
+    "updateTime": 1747728060000,
+    "failureCode": -1130,
+    "failureReason": "nothing to update"
+}
+```
+
+``POST /fapi/v3/updateChase``
+
+修改一笔进行中的**追单**：可以改总数量 `quantity`、`chaseOffset`、`maxChaseOffset`。追单的 `strategyId`、`side`、`positionSide`、`reduceOnly`、`quantityUnit`、`maxChaseOffsetType` 保持不变。传 `query=true` 时不做任何修改，只返回追单的当前参数。
+
+**权重:** 1。同时计入下单频率限制（权重 1，与 `PUT /fapi/v3/order` 相同）。
+
+**参数:**
+
+| 名称             | 类型    | 是否必需 | 描述                                                                                                                                       |
+| ---------------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| symbol           | STRING  | YES      | 追单的交易对。                                                                                                                             |
+| strategyId       | LONG    | NO       | 要修改的追单。`strategyId` 与 `clientStrategyId` 至少传一个；都传时以 `strategyId` 为准。                                                 |
+| clientStrategyId | STRING  | NO       | 按进行中追单的 `clientStrategyId` 指定要修改的追单。长度 ≤ 28 个字符。                                                                     |
+| quantity         | DECIMAL | NO       | 改单后的**总数量**（含已成交部分），单位由 `quantityUnit` 指定。必须大于已成交数量。                                                       |
+| quantityUnit     | STRING  | NO       | 传 `quantity` 时必填：`BASE` 或 `QUOTE`（不区分大小写），表示 `quantity` 的单位。见校验规则。                                              |
+| chaseOffset      | DECIMAL | NO       | 新的距 BBO 偏移量。必须 ≥ 0 且为 `tickSize` 的倍数。`0` 表示完全贴近 BBO。                                                                 |
+| maxChaseOffset   | DECIMAL | NO       | 新的边界，按追单当前的 `maxChaseOffsetType` 解读（追单没有边界时按 `ABSOLUTE`）。传 `0` 表示删除边界。**传入新值时，边界按本次 `updateChase` 请求时刻的盘口价格重新计算，而不是下单时的盘口**（见行为说明）。 |
+| query            | STRING  | NO       | `"true"` 或 `"false"`（默认，不区分大小写）。`"true"` 为只读查询：返回追单的当前参数、已成交数量和边界价。不能与 `quantity`、`chaseOffset`、`maxChaseOffset` 同时传。 |
+
+**校验规则:**
+
+* 除 `query=true` 外，`quantity`、`chaseOffset`、`maxChaseOffset` 至少传一个。所有传入的值都与当前值相同时，改单被拒绝，`failureReason` 为 `nothing to update`。
+* `maxChaseOffsetType` 不可修改，传入的 `maxChaseOffsetType` 参数会被忽略。
+* `quantityUnit`：
+  * 与追单下单时的单位相同，总是接受。
+  * `QUOTE` 追单也可以传 `BASE`：按币数量和追单当前的币数量比较；追单仍是 `QUOTE` 单，其 USDT 金额按改单时的标记价格重算（新数量 × 标记价格）。
+  * `BASE` 追单传 `QUOTE` 会被拒绝。
+* `quantityUnit = QUOTE`：USDT 金额按当前标记价格换算成币数量，并**向下**取整到 LOT_SIZE 网格（`minQty + k × stepSize`），再校验 `minQty`（`QTY_LESS_THAN_MIN_QTY`）和 `maxQty`（`QTY_GREATER_THAN_MAX_QTY`）。取不到标记价格时拒绝，返回 `-4125 STRATEGY_ORDER_TRIGGER_FAILURE`。
+* `quantityUnit = BASE`：`quantity` 必须已经在 LOT_SIZE 网格上，并在 `minQty` / `maxQty` 范围内。
+* 新数量必须大于已成交数量，剩余数量（新数量 − 已成交）必须 ≥ `minQty`。数量增加时需通过交易对杠杆的持仓上限（OI cap）检查。
+* `chaseOffset` 必须 ≥ 0 且为 `tickSize` 的倍数，否则返回 `INVALID_CHASE_OFFSET`。
+* `maxChaseOffset`：`ABSOLUTE` 必须为 `tickSize` 的倍数；`PERCENTAGE` 小数位数 ≤ 2，卖单必须 < 100。追单没有边界时传 `0` 会被拒绝。格式错误返回 `INVALID_MAX_CHASE_OFFSET`。
+* 数字参数超过 64 个字符会被拒绝。支持范围内的科学计数法。
+* 只能撤单的账户可以改 `chaseOffset` / `maxChaseOffset`，不能改 `quantity`。处于只减仓模式的账户不能修改追单，需要撤单后下 `reduceOnly` 单。两种情况都返回 `INVALID_ACCOUNT_STATUS`。
+* 追单必须处于进行中（`WORKING`），挂单已生效且不在撤单中。同一追单同时只能有一个改单（`another modify is in progress, please retry`）；策略服务正在重新挂单时改单会被拒绝（`amend in flight, please retry`）。盘口已越过追单当前边界时改单会被拒绝（`chase is already past its boundary`）。
+* 改单后的追价价格按重新挂单的规则校验：必须在 `PRICE_FILTER` 和交易对价格限制范围内。
+
+**响应说明:**
+
+* 请求到达策略服务之前发现的参数错误，与其他接口一样返回 HTTP 错误和 `code` / `msg`。
+* 其余情况 HTTP 状态码为 200，`updateStatus` 为 `SUCCESS` 或 `FAIL`。`FAIL` 时由 `failureCode` / `failureReason` 给出原因（例如 `-1130` 加原因文本、`-4124` 追单不存在或已结束、`-8005` / `-8011` 数量超出范围），只返回标识和状态字段。
+
+| 名称               | 描述                                                                                         |
+| ------------------ | -------------------------------------------------------------------------------------------- |
+| strategyId         | 追单的策略 id。                                                                              |
+| clientStrategyId   | 追单的 clientStrategyId。                                                                    |
+| strategyType       | `CHASE`。                                                                                    |
+| strategyStatus     | 追单状态，如 `NEW`、`WORKING`、`CANCELLED`、`EXPIRED`、`FINISHED`、`REJECTED`。               |
+| updateStatus       | `SUCCESS` 或 `FAIL`。                                                                        |
+| updateTime         | 更新时间（毫秒）。                                                                           |
+| failureCode        | 成功时为 `0`。                                                                               |
+| failureReason      | `FAIL` 时返回。                                                                              |
+| quantity           | 总数量，单位为追单的 `quantityUnit`（`QUOTE`：USDT 金额）。                                  |
+| executedQty        | 已成交数量，币数量。                                                                         |
+| chaseOffset        | 当前 `chaseOffset`。                                                                         |
+| maxChaseOffset     | 当前边界；追单没有边界时不返回。`PERCENTAGE` 的值为百分数（`"1.50"` 即 1.50%）。             |
+| maxChaseOffsetType | `ABSOLUTE` 或 `PERCENTAGE`；追单没有边界时不返回。                                           |
+| maxChasePrice      | 追价价格越过该价格时追单自动撤销；追单没有边界时不返回。                                     |
+| currentPrice       | 追单挂单的当前价格。                                                                         |
+| currentQty         | 追单挂单的总数量（币数量），含已成交部分。                                                   |
+
+**行为说明:**
+
+> **重要：`maxChaseOffset` 的边界按 `updateChase` 请求时刻的价格重新计算。** 把 `maxChaseOffset` 改成新值时，边界**不再**相对下单时的盘口计算，而是按策略服务处理本次 `updateChase` 请求时读到的盘口价格（买单取 bid1，卖单取 ask1）重新计算。买单：`maxChasePrice = 盘口价 − chaseOffset + delta`；卖单：`maxChasePrice = 盘口价 + chaseOffset − delta`（`ABSOLUTE` 时 `delta` = `maxChaseOffset`；`PERCENTAGE` 时 `delta` = `(盘口价 ∓ chaseOffset) × 百分比`）。同时改了 `quantity` / `chaseOffset` 时也一样：使用请求时刻的盘口价格计算，新边界在撮合确认改单后生效。
+
+* 只改 `maxChaseOffset` 时立即生效，不会重新挂单：挂单价格不变，可能落在新边界之外。订单不会因此被撤，只有追价价格越过新边界时才自动撤销。
+* 改 `quantity` 或 `chaseOffset` 会向撮合发送一次改单。这次改单的所有修改（包括边界）在撮合确认后一起生效；撮合拒绝则全部不生效，`updateStatus` 为 `FAIL`。
+* 撮合约 2.5 秒内未确认时，`updateStatus` 为 `FAIL`，`failureReason` 为 `chase modify result unknown, please query the order`。修改仍可能生效，请用 `query=true` 确认。此后约 10 秒内，该追单的其他改单会被拒绝（`previous modify result unknown, please query the order and retry`），`query=true` 仍可使用。
+* `QUOTE` 金额改动后换算出的币数量不变时，只更新追单的 USDT 金额，不向撮合发送改单。
+* 由于边界按请求时刻的盘口重新计算，新边界在改单时刻不可能已被突破，改小 `maxChaseOffset` 不会立即撤单。如果市场已经朝追价方向移动，新的撤单触发点可能比原来更远：买单 `chaseOffset = 5`，下单时 bid1 = 100、`maxChaseOffset = 10` → bid1 > 110 时撤单；bid1 涨到 108 后把 `maxChaseOffset` 改成 5，锚点变为 108 → bid1 > 113 时撤单。
+* 以下情况不重新锚定：不传 `maxChaseOffset`；传入与当前相同的值；传 `0` 删除边界；只改 `quantity` / `chaseOffset`。
 
 ## 批量下单 (TRADE)
 
