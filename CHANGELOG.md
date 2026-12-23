@@ -1,4 +1,22 @@
 # Changelog
+## 2026-12-23
+
+### Added
+
+#### `marginModeRestriction` in `GET /fapi/v3/exchangeInfo` — Margin Mode Restriction / 保证金模式限制
+
+Each object in `symbols` now carries a `marginModeRestriction` field indicating which margin modes the symbol supports. The same field is also returned by `GET /fapi/v1/exchangeInfo`.
+
+| Value | Meaning |
+|---|---|
+| `NORMAL` | Both CROSSED and ISOLATED margin are allowed / 全仓、逐仓都可以 |
+| `ISOLATED_ONLY` | ISOLATED margin only; isolated position margin can be added or reduced manually / 仅逐仓，可以手动增减逐仓保证金 |
+| `STRICT_ISOLATED` | ISOLATED margin only; isolated position margin cannot be added or reduced manually / 仅逐仓，且不能手动增减逐仓保证金 |
+
+Documented in the `/exchangeInfo` response example and in "ENUM definitions" / "枚举定义" of the EN and CN, mainnet and testnet futures API references.
+
+---
+
 ## 2026-12-03
 
 ### Added

@@ -464,6 +464,12 @@ if __name__ == '__main__':
 * SETTLING
 * CLOSE
 
+**Margin mode restriction (marginModeRestriction):**
+
+* NORMAL: both CROSSED and ISOLATED margin are allowed
+* ISOLATED_ONLY: ISOLATED margin only; isolated position margin can be added or reduced manually
+* STRICT_ISOLATED: ISOLATED margin only; isolated position margin cannot be added or reduced manually
+
 **Order status (status):**
 
 * NEW
@@ -940,6 +946,7 @@ NONE
  			"underlyingSubType": ["STORAGE"],
  			"settlePlan": 0,
  			"triggerProtect": "0.15", // threshold for algo order with "priceProtect"
+ 			"marginModeRestriction": "NORMAL", // margin mode restriction, see ENUM definitions "Margin mode restriction"
  			"filters": [
  				{
  					"filterType": "PRICE_FILTER",
