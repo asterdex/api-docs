@@ -420,6 +420,13 @@ if __name__ == '__main__':
 * CLOSE				已下架
 
 
+**保证金模式限制 (marginModeRestriction):**
+
+* NORMAL 全仓、逐仓都可以
+* ISOLATED_ONLY 仅逐仓，可以手动增减逐仓保证金
+* STRICT_ISOLATED 仅逐仓，且不能手动增减逐仓保证金
+
+
 **订单状态 (status):**
 
 * NEW 新建订单
@@ -893,6 +900,7 @@ NONE
  			"underlyingSubType": ["STORAGE"],
  			"settlePlan": 0,
  			"triggerProtect": "0.15", // 开启"priceProtect"的条件订单的触发阈值
+ 			"marginModeRestriction": "NORMAL", // 保证金模式限制，见枚举定义「保证金模式限制」
  			"filters": [
  				{
  					"filterType": "PRICE_FILTER", // 价格限制
