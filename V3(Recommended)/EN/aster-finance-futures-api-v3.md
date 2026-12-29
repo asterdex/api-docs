@@ -43,6 +43,8 @@
   - [Symbol Order Book Ticker](#symbol-order-book-ticker)
   - [Index Price References](#index-price-references)
   - [Remaining Openable Notional Value](#remaining-openable-notional-value)
+  - [Position Long/Short Ratio](#position-longshort-ratio)
+  - [Open Order Long/Short Ratio](#open-order-longshort-ratio)
 - [Websocket Market Streams](#websocket-market-streams)
   - [Live Subscribing/Unsubscribing to streams](#live-subscribingunsubscribing-to-streams)
     - [Subscribe to a stream](#subscribe-to-a-stream)
@@ -292,7 +294,7 @@ It is strongly recommended to use websocket stream for getting data as much as p
 | ---------- | ------------------------------------------------------------------ |  ---------- |
 | user       | 0x63DD5aCC6b1aa0f563956C0e534DD30B6dcF7C4e                         |Login wallet address |
 | signer     | 0x21cF8Ae13Bb72632562c6Fff438652Ba1a151bb0                         |[Click Here](https://www.asterdex.com/en/api-wallet)         | 
-| privateKey | 0x4fd0a42218f3eae43a6ce26d22544e986139a01e5b34a62db53757ffca81bae1 |[Click Here](https://www.asterdex.com/en/api-wallet)        | 
+| privateKey | 0xYOUR_PRIVATE_KEY |[Click Here](https://www.asterdex.com/en/api-wallet)        | 
 
 #### The nonce parameter is the current system time in microseconds. If it exceeds the system time or lags behind it by more than 60 seconds, the request is considered invalid.
 ```python
@@ -1707,6 +1709,88 @@ Get the remaining openable notional value of a symbol at the specified leverage.
 * The value returned is the remaining cap of the leverage tier that `leverage` falls into.
 * `"-1"` is returned when the symbol has no open interest cap configured.
 * `-4028 INVALID_LEVERAGE` is returned if `leverage` is not greater than 0 or exceeds the highest configured leverage tier.
+
+
+## Position Long/Short Ratio
+
+> **Response:**
+
+```javascript
+[
+  {
+    "symbol": "BTCUSDT",
+    "longPct": "0.673",          // Share of long users
+    "shortPct": "0.327",         // Share of short users
+    "longShortRatio": "2.058",   // long users / short users; null if there are no short users
+    "time": 1766400000000        // Time the data was calculated
+  }
+]
+```
+
+``GET /fapi/v3/positionLongShortRatio``
+
+Get the ratio of the number of users holding long positions to the number holding short positions, per symbol.
+
+**Weight:**
+
+**1** for a single symbol;
+
+**10** when the symbol parameter is omitted
+
+**Parameters:**
+
+| Name   | Type   | Mandatory | Description  |
+| ------ | ------ | --------- | ------------ |
+| symbol | STRING | NO        | Trading pair |
+
+* The response is always an array, with or without `symbol`.
+* The ratio counts users, not quantity or notional value. One-way Mode and Hedge Mode are not distinguished: a user on both sides is counted once on each side.
+* All values are strings with 3 decimal places.
+* If `symbol` is sent and it has no positions, `longPct` and `shortPct` are `"0.000"` and `longShortRatio` is `null`.
+* If `symbol` is omitted, only symbols that are trading and have positions are returned.
+* Data is refreshed every 30 seconds and may lag real time by about 30 to 60 seconds.
+* Errors: `-1121` for an invalid symbol; `-4108` if the symbol is not open for trading (e.g. closed or pre-trading); `-1000` if the data is temporarily unavailable.
+
+
+## Open Order Long/Short Ratio
+
+> **Response:**
+
+```javascript
+[
+  {
+    "symbol": "BTCUSDT",
+    "longPct": "0.673",          // Share of BUY users
+    "shortPct": "0.327",         // Share of SELL users
+    "longShortRatio": "2.058",   // BUY users / SELL users; null if there are no SELL users
+    "time": 1766400000000        // Time the data was calculated
+  }
+]
+```
+
+``GET /fapi/v3/openOrderLongShortRatio``
+
+Get the ratio of the number of users with open BUY orders to the number with open SELL orders, per symbol.
+
+**Weight:**
+
+**1** for a single symbol;
+
+**10** when the symbol parameter is omitted
+
+**Parameters:**
+
+| Name   | Type   | Mandatory | Description  |
+| ------ | ------ | --------- | ------------ |
+| symbol | STRING | NO        | Trading pair |
+
+* The response is always an array, with or without `symbol`.
+* The ratio counts users, not quantity or notional value. One-way Mode and Hedge Mode are not distinguished: a user on both sides is counted once on each side.
+* All values are strings with 3 decimal places.
+* If `symbol` is sent and it has no open orders, `longPct` and `shortPct` are `"0.000"` and `longShortRatio` is `null`.
+* If `symbol` is omitted, only symbols that are trading and have open orders are returned.
+* Data is refreshed every 30 seconds and may lag real time by about 30 to 60 seconds.
+* Errors: `-1121` for an invalid symbol; `-4108` if the symbol is not open for trading (e.g. closed or pre-trading); `-1000` if the data is temporarily unavailable.
 
 
 # Websocket Market Streams
