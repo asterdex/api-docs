@@ -43,6 +43,8 @@
   - [24hr Ticker Price Change Statistics](#24hr-ticker-price-change-statistics)
   - [Symbol Price Ticker](#symbol-price-ticker)
   - [Symbol Order Book Ticker](#symbol-order-book-ticker)
+  - [Position Long/Short Ratio](#position-longshort-ratio)
+  - [Open Order Long/Short Ratio](#open-order-longshort-ratio)
 - [Websocket Market Streams](#websocket-market-streams)
   - [Live Subscribing/Unsubscribing to streams](#live-subscribingunsubscribing-to-streams)
     - [Subscribe to a stream](#subscribe-to-a-stream)
@@ -1431,6 +1433,88 @@ Best price/qty on the order book for a symbol or symbols.
 | symbol | STRING | NO        |             |
 
 * If the symbol is not sent, bookTickers for all symbols will be returned in an array.
+
+## Position Long/Short Ratio
+
+> **Response:**
+
+```javascript
+[
+  {
+    "symbol": "BTCUSDT",
+    "longPct": "0.673",          // Share of long users
+    "shortPct": "0.327",         // Share of short users
+    "longShortRatio": "2.058",   // long users / short users; null if there are no short users
+    "time": 1766400000000        // Time the data was calculated
+  }
+]
+```
+
+``GET /fapi/v3/positionLongShortRatio``
+
+Get the ratio of the number of users holding long positions to the number holding short positions, per symbol.
+
+**Weight:**
+
+**1** for a single symbol;
+
+**10** when the symbol parameter is omitted
+
+**Parameters:**
+
+| Name   | Type   | Mandatory | Description  |
+| ------ | ------ | --------- | ------------ |
+| symbol | STRING | NO        | Trading pair |
+
+* The response is always an array, with or without `symbol`.
+* The ratio counts users, not quantity or notional value. One-way Mode and Hedge Mode are not distinguished: a user on both sides is counted once on each side.
+* All values are strings with 3 decimal places.
+* If `symbol` is sent and it has no positions, `longPct` and `shortPct` are `"0.000"` and `longShortRatio` is `null`.
+* If `symbol` is omitted, only symbols that are trading and have positions are returned.
+* Data is refreshed every 30 seconds and may lag real time by about 30 to 60 seconds.
+* Errors: `-1121` for an invalid symbol; `-4108` if the symbol is not open for trading (e.g. closed or pre-trading); `-1000` if the data is temporarily unavailable.
+
+
+## Open Order Long/Short Ratio
+
+> **Response:**
+
+```javascript
+[
+  {
+    "symbol": "BTCUSDT",
+    "longPct": "0.673",          // Share of BUY users
+    "shortPct": "0.327",         // Share of SELL users
+    "longShortRatio": "2.058",   // BUY users / SELL users; null if there are no SELL users
+    "time": 1766400000000        // Time the data was calculated
+  }
+]
+```
+
+``GET /fapi/v3/openOrderLongShortRatio``
+
+Get the ratio of the number of users with open BUY orders to the number with open SELL orders, per symbol.
+
+**Weight:**
+
+**1** for a single symbol;
+
+**10** when the symbol parameter is omitted
+
+**Parameters:**
+
+| Name   | Type   | Mandatory | Description  |
+| ------ | ------ | --------- | ------------ |
+| symbol | STRING | NO        | Trading pair |
+
+* The response is always an array, with or without `symbol`.
+* The ratio counts users, not quantity or notional value. One-way Mode and Hedge Mode are not distinguished: a user on both sides is counted once on each side.
+* All values are strings with 3 decimal places.
+* If `symbol` is sent and it has no open orders, `longPct` and `shortPct` are `"0.000"` and `longShortRatio` is `null`.
+* If `symbol` is omitted, only symbols that are trading and have open orders are returned.
+* Data is refreshed every 30 seconds and may lag real time by about 30 to 60 seconds.
+* Errors: `-1121` for an invalid symbol; `-4108` if the symbol is not open for trading (e.g. closed or pre-trading); `-1000` if the data is temporarily unavailable.
+
 
 # Websocket Market Streams
 

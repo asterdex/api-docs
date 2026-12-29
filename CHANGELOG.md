@@ -1,4 +1,16 @@
 # Changelog
+## 2026-12-29
+
+### Added
+
+#### `GET /fapi/v3/positionLongShortRatio` and `GET /fapi/v3/openOrderLongShortRatio` — Long/Short User Ratio / 多空人数比
+
+Two new public endpoints returning, per symbol, the long/short ratio by **number of users**, for open positions and for open orders respectively. `symbol` is optional and the response is always an array. Data is refreshed every 30 seconds. Weight 1 with `symbol`, 10 without.
+
+Documented as "Position Long/Short Ratio" / "持仓多空人数比" and "Open Order Long/Short Ratio" / "挂单多空人数比" in the Market Data section of the EN and CN, mainnet and testnet futures API references.
+
+---
+
 ## 2026-12-23
 
 ### Added
